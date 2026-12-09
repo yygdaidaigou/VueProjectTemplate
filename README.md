@@ -199,27 +199,43 @@ git commit -m "chore: 调整项目配置"
 
 参考：[Husky 官方文档](https://typicode.github.io/husky/get-started.html)、[lint-staged 官方文档](https://github.com/lint-staged/lint-staged)。
 
-## Commitizen 与 commitlint
+## Commitizen、cz-git 与 commitlint
 
-Commitizen 引导填写并生成提交说明，commitlint 校验最终提交说明。两者已作为项目开发依赖安装，通过 Husky 与现有的代码检查配合使用。
+Commitizen 提供交互式提交入口，cz-git 负责中文提问与提交说明生成，commitlint 校验最终提交说明。它们通过 Husky 与现有的代码检查配合使用。
 
-为兼容当前 Node.js 22.14，项目使用 Commitizen 4.x、`cz-conventional-changelog` 3.x 和 commitlint 21.x，不需要全局安装这些工具。
+为兼容当前 Node.js 22.14，项目保留 Commitizen 4.x，搭配 cz-git 和 commitlint 21.x，不需要全局安装这些工具。
 
 ### 配置文件与职责
 
-| 文件或配置                                | 作用                                                                  |
-| ----------------------------------------- | --------------------------------------------------------------------- |
-| `package.json` → `scripts.commit`         | 执行 `cz`，启动 Commitizen 交互式提交                                 |
-| `package.json` → `config.commitizen.path` | 指定 `cz-conventional-changelog` 适配器，决定提问和提交说明的生成方式 |
-| `package.json` → `scripts.commitlint`     | 提供 `pnpm commitlint` 校验命令                                       |
-| `commitlint.config.js`                    | 使用 `@commitlint/config-conventional` 规则集                         |
-| `.husky/commit-msg`                       | 执行 `pnpm exec commitlint --edit "$1"`，校验 Git 传入的提交说明文件  |
+| 文件或配置                                | 作用                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------- |
+| `package.json` → `scripts.commit`         | 执行 `cz`，启动 Commitizen 交互式提交                                |
+| `package.json` → `config.commitizen.path` | 指定 `cz-git` 适配器，使用中文提问和提交类型说明                     |
+| `package.json` → `scripts.commitlint`     | 提供 `pnpm commitlint` 校验命令                                      |
+| `commitlint.config.js`                    | 使用约定式提交规则，并通过 `prompt` 配置 cz-git 中文交互             |
+| `.husky/commit-msg`                       | 执行 `pnpm exec commitlint --edit "$1"`，校验 Git 传入的提交说明文件 |
 
-`commitlint.config.js` 的内容为：
+`commitlint.config.js` 同时管理校验规则和中文交互配置，下面是主要字段示例，完整配置以该文件为准：
 
 ```js
 export default {
   extends: ['@commitlint/config-conventional'], // 使用约定式提交规则
+  prompt: {
+    messages: {
+      type: '请选择提交类型：',
+      scope: '请选择影响范围（可跳过）：',
+      subject: '请输入简短的提交描述：\n',
+      confirmCommit: '是否确认使用以上内容提交？',
+    },
+    types: [
+      { value: 'feat', name: 'feat:     ✨ 新增功能', emoji: '✨' },
+      { value: 'fix', name: 'fix:      🐛 修复问题', emoji: '🐛' },
+      // 其余类型见完整配置
+    ],
+    useEmoji: true,
+    emojiAlign: 'center',
+    useAI: false,
+  },
 }
 ```
 
@@ -239,12 +255,30 @@ pnpm exec commitlint --edit "$1"
 pnpm commit
 ```
 
-根据提示选择提交类型，填写可选的影响范围、简短描述，以及需要时的详细说明、破坏性变更和关联 issue。当前使用标准适配器的交互提示，描述可以填写中文。
+根据中文提示选择提交类型，填写可选的影响范围、简短描述，以及需要时的详细说明、破坏性变更和关联 Issue。范围支持自定义或跳过，描述可以填写中文。菜单显示“feat: ✨ 新增功能”等带图标的中文说明，生成的类型标识仍为 `feat`、`fix` 等英文值，方便 commitlint 校验。
+
+中文提示、菜单名称与跳过选项集中在 `commitlint.config.js` 的 `prompt` 字段中维护。当前启用 emoji，保持 AI 功能关闭。
+
+`types` 中，`value` 是实际提交类型，`name` 是菜单显示文字，`emoji` 是写入提交说明的图标。这里直接使用 Unicode emoji，避免在 Git 日志中显示为 `:sparkles:` 等短码。`useEmoji: true` 开启提交说明图标，`emojiAlign: 'center'` 将图标放在类型和范围后的冒号与描述之间。
+
+| 类型       | 图标 |
+| ---------- | ---- |
+| `feat`     | ✨   |
+| `fix`      | 🐛   |
+| `docs`     | 📝   |
+| `style`    | 🎨   |
+| `refactor` | ♻️   |
+| `perf`     | ⚡️   |
+| `test`     | ✅   |
+| `build`    | 📦   |
+| `ci`       | 👷   |
+| `chore`    | 🔧   |
+| `revert`   | ⏪   |
 
 例如，选择 `feat`，范围填写 `tools`，描述填写“新增密码生成器”，会生成：
 
 ```text
-feat(tools): 新增密码生成器
+feat(tools): ✨ 新增密码生成器
 ```
 
 `pnpm commit` 是实际提交命令，完成交互确认后会执行 Git 提交，并触发已有的 `pre-commit` 与新增的 `commit-msg` 检查。
@@ -291,7 +325,7 @@ pnpm commitlint --edit <说明文件路径>
 
 `commit-msg` 校验只针对本次新提交的说明，不会自动改写已有提交历史。执行 `pnpm install` 后，现有的 `prepare` 脚本会负责安装 Husky 运行文件。
 
-参考：[Commitizen 官方文档](https://github.com/commitizen/cz-cli)、[commitlint 本地钩子配置](https://commitlint.js.org/guides/local-setup.html)。
+参考：[Commitizen 官方文档](https://github.com/commitizen/cz-cli)、[cz-git 配置文档](https://cz-git.qbb.sh/zh/config/)、[commitlint 本地钩子配置](https://commitlint.js.org/guides/local-setup.html)。
 
 ## .vscode/settings.json
 
