@@ -32,16 +32,18 @@ git ls-files --eol
 
 ## 常用命令
 
-| 命令                | 作用                         |
-| ------------------- | ---------------------------- |
-| `pnpm dev`          | 启动开发服务器               |
-| `pnpm typecheck`    | Vue 和 TypeScript 类型检查   |
-| `pnpm lint`         | ESLint 检查，警告视为失败    |
-| `pnpm lint:fix`     | 修复可自动处理的规则问题     |
-| `pnpm format`       | 使用 Prettier 格式化项目     |
-| `pnpm format:check` | 检查格式                     |
-| `pnpm build`        | 类型检查并生成 dist 构建产物 |
-| `pnpm preview`      | 本地预览构建产物             |
+| 命令                | 作用                             |
+| ------------------- | -------------------------------- |
+| `pnpm dev`          | 启动开发服务器                   |
+| `pnpm typecheck`    | Vue 和 TypeScript 类型检查       |
+| `pnpm lint`         | ESLint 检查，警告视为失败        |
+| `pnpm lint:fix`     | 修复可自动处理的规则问题         |
+| `pnpm format`       | 使用 Prettier 格式化项目         |
+| `pnpm format:check` | 检查格式                         |
+| `pnpm build`        | 类型检查并生成 dist 构建产物     |
+| `pnpm preview`      | 本地预览构建产物                 |
+| `pnpm lint:staged`  | 对暂存文件执行提交前检查及格式化 |
+| `pnpm prepare`      | 安装或恢复本地 Husky Git 钩子    |
 
 ### 命令说明的存放位置
 
@@ -146,6 +148,53 @@ pnpm build
 `pnpm build` 实际执行 `vue-tsc -b && vite build`：先检查类型，通过后才打包到 `dist`。当前构建命令没有包含 ESLint 和格式检查，所以这两项需要单独运行。
 
 `pnpm preview` 用于本地预览已经生成的构建产物，需要先运行 `pnpm build`；开发时使用 `pnpm dev`。
+
+## Husky 与 lint-staged
+
+项目使用 Husky 管理 Git 钩子，使用 lint-staged 对本次提交的暂存文件执行检查。
+
+当前安装 Husky 9.x 和 lint-staged 16.x，后者支持 Node.js ≥20.17，可用于当前的 Node.js 22.14 环境。lint-staged 17.x 要求更高的 Node.js 版本，因此本项目暂用 16.x。
+
+```text
+git commit
+  → .husky/pre-commit
+  → pnpm lint:staged
+  → ESLint 自动修复与检查 / Prettier 格式化
+  → 全部成功后继续提交
+```
+
+### 配置文件
+
+- `package.json` 中的 `"prepare": "husky"`：正常安装开发依赖时初始化本地钩子；也可手动执行 `pnpm prepare`。
+- `.husky/pre-commit`：提交前执行 `pnpm lint:staged`。
+- `lint-staged.config.js`：声明文件匹配范围和检查命令。
+- `.husky/_`：Husky 自动生成的运行文件，不提交，也不参与 Prettier 格式化。
+
+```js
+export default {
+  '*.{js,mjs,ts,vue}': ['eslint --fix --max-warnings 0 --no-warn-ignored', 'prettier --write'],
+  '*.{json,jsonc,css,scss,less,html,md,yaml,yml}': 'prettier --write',
+}
+```
+
+JavaScript、MJS、TypeScript 和 Vue 文件先执行 ESLint，再执行 Prettier。同一组文件的命令按数组顺序执行；两组匹配范围不重叠，避免两个工具同时写入同一文件。`--no-warn-ignored` 防止 ESLint 对忽略文件的提示被 `--max-warnings 0` 当成检查失败。
+
+JSON、样式、HTML、Markdown 和 YAML 文件只格式化，并继续遵守 `.prettierignore`。图片、锁文件和其他未匹配文件不运行这些任务。
+
+lint-staged 会将成功任务产生的修改自动写回暂存区，无需在任务中再次调用 `git add`。无法自动修复的错误或剩余警告会阻止本次提交，需要修复后重新提交。默认会保护部分暂存文件中的未暂存改动，并在任务失败时尝试恢复原状态。
+
+### 日常使用
+
+```sh
+git add <需要提交的文件路径>
+git commit -m "你的提交说明"
+```
+
+也可以在提交前手动运行 `pnpm lint:staged`；它会修改匹配的暂存文件，不只是只读检查。没有符合条件的暂存文件时会跳过任务。
+
+钩子不执行全项目类型检查或生产构建，交付前仍按需运行 `pnpm typecheck`、`pnpm lint` 和 `pnpm build`。克隆项目后需正常安装开发依赖，才能在本机启用 Husky；如果安装时跳过了生命周期脚本，可再运行 `pnpm prepare`。
+
+参考：[Husky 官方文档](https://typicode.github.io/husky/get-started.html)、[lint-staged 官方文档](https://github.com/lint-staged/lint-staged)。
 
 ## .vscode/settings.json
 
