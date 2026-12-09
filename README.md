@@ -32,18 +32,20 @@ git ls-files --eol
 
 ## 常用命令
 
-| 命令                | 作用                             |
-| ------------------- | -------------------------------- |
-| `pnpm dev`          | 启动开发服务器                   |
-| `pnpm typecheck`    | Vue 和 TypeScript 类型检查       |
-| `pnpm lint`         | ESLint 检查，警告视为失败        |
-| `pnpm lint:fix`     | 修复可自动处理的规则问题         |
-| `pnpm format`       | 使用 Prettier 格式化项目         |
-| `pnpm format:check` | 检查格式                         |
-| `pnpm build`        | 类型检查并生成 dist 构建产物     |
-| `pnpm preview`      | 本地预览构建产物                 |
-| `pnpm lint:staged`  | 对暂存文件执行提交前检查及格式化 |
-| `pnpm prepare`      | 安装或恢复本地 Husky Git 钩子    |
+| 命令                | 作用                                       |
+| ------------------- | ------------------------------------------ |
+| `pnpm dev`          | 启动开发服务器                             |
+| `pnpm typecheck`    | Vue 和 TypeScript 类型检查                 |
+| `pnpm lint`         | ESLint 检查，警告视为失败                  |
+| `pnpm lint:fix`     | 修复可自动处理的规则问题                   |
+| `pnpm format`       | 使用 Prettier 格式化项目                   |
+| `pnpm format:check` | 检查格式                                   |
+| `pnpm build`        | 类型检查并生成 dist 构建产物               |
+| `pnpm preview`      | 本地预览构建产物                           |
+| `pnpm lint:staged`  | 对暂存文件执行提交前检查及格式化           |
+| `pnpm prepare`      | 安装或恢复本地 Husky Git 钩子              |
+| `pnpm commit`       | 交互式填写提交说明并执行 Git 提交          |
+| `pnpm commitlint`   | 校验提交说明，支持标准输入或 `--edit` 文件 |
 
 ### 命令说明的存放位置
 
@@ -160,7 +162,8 @@ git commit
   → .husky/pre-commit
   → pnpm lint:staged
   → ESLint 自动修复与检查 / Prettier 格式化
-  → 全部成功后继续提交
+  → .husky/commit-msg 校验提交说明
+  → 全部成功后完成提交
 ```
 
 ### 配置文件
@@ -187,7 +190,7 @@ lint-staged 会将成功任务产生的修改自动写回暂存区，无需在�
 
 ```sh
 git add <需要提交的文件路径>
-git commit -m "你的提交说明"
+git commit -m "chore: 调整项目配置"
 ```
 
 也可以在提交前手动运行 `pnpm lint:staged`；它会修改匹配的暂存文件，不只是只读检查。没有符合条件的暂存文件时会跳过任务。
@@ -195,6 +198,100 @@ git commit -m "你的提交说明"
 钩子不执行全项目类型检查或生产构建，交付前仍按需运行 `pnpm typecheck`、`pnpm lint` 和 `pnpm build`。克隆项目后需正常安装开发依赖，才能在本机启用 Husky；如果安装时跳过了生命周期脚本，可再运行 `pnpm prepare`。
 
 参考：[Husky 官方文档](https://typicode.github.io/husky/get-started.html)、[lint-staged 官方文档](https://github.com/lint-staged/lint-staged)。
+
+## Commitizen 与 commitlint
+
+Commitizen 引导填写并生成提交说明，commitlint 校验最终提交说明。两者已作为项目开发依赖安装，通过 Husky 与现有的代码检查配合使用。
+
+为兼容当前 Node.js 22.14，项目使用 Commitizen 4.x、`cz-conventional-changelog` 3.x 和 commitlint 21.x，不需要全局安装这些工具。
+
+### 配置文件与职责
+
+| 文件或配置                                | 作用                                                                  |
+| ----------------------------------------- | --------------------------------------------------------------------- |
+| `package.json` → `scripts.commit`         | 执行 `cz`，启动 Commitizen 交互式提交                                 |
+| `package.json` → `config.commitizen.path` | 指定 `cz-conventional-changelog` 适配器，决定提问和提交说明的生成方式 |
+| `package.json` → `scripts.commitlint`     | 提供 `pnpm commitlint` 校验命令                                       |
+| `commitlint.config.js`                    | 使用 `@commitlint/config-conventional` 规则集                         |
+| `.husky/commit-msg`                       | 执行 `pnpm exec commitlint --edit "$1"`，校验 Git 传入的提交说明文件  |
+
+`commitlint.config.js` 的内容为：
+
+```js
+export default {
+  extends: ['@commitlint/config-conventional'], // 使用约定式提交规则
+}
+```
+
+`.husky/commit-msg` 的内容为：
+
+```sh
+pnpm exec commitlint --edit "$1"
+```
+
+`$1` 是 Git 传入的提交说明文件路径，双引号用于正确处理路径中的空格。这个钩子只校验最终提交说明，不会强制弹出 Commitizen；终端手写提交和编辑器提交也会经过相同校验。
+
+### 交互式提交
+
+先在编辑器中暂存需要提交的文件，或使用 `git add <文件路径>`，再运行：
+
+```sh
+pnpm commit
+```
+
+根据提示选择提交类型，填写可选的影响范围、简短描述，以及需要时的详细说明、破坏性变更和关联 issue。当前使用标准适配器的交互提示，描述可以填写中文。
+
+例如，选择 `feat`，范围填写 `tools`，描述填写“新增密码生成器”，会生成：
+
+```text
+feat(tools): 新增密码生成器
+```
+
+`pnpm commit` 是实际提交命令，完成交互确认后会执行 Git 提交，并触发已有的 `pre-commit` 与新增的 `commit-msg` 检查。
+
+### 手写提交说明
+
+也可以继续手动提交：
+
+```sh
+git commit -m "fix: 修复转换结果为空的问题"
+```
+
+基本结构为 `<type>(可选范围): <描述>`，冒号后保留一个空格。常见类型如下，完整限制以所使用的 commitlint 规则集为准：
+
+| 类型       | 用途                       |
+| ---------- | -------------------------- |
+| `feat`     | 新增功能                   |
+| `fix`      | 修复问题                   |
+| `docs`     | 修改文档                   |
+| `style`    | 代码排版等不影响逻辑的修改 |
+| `refactor` | 代码重构                   |
+| `perf`     | 性能优化                   |
+| `test`     | 测试相关修改               |
+| `build`    | 构建系统或依赖相关修改     |
+| `ci`       | 持续集成配置               |
+| `chore`    | 其他维护工作               |
+| `revert`   | 回退修改                   |
+
+例如 `修改代码`、`feat:` 等缺少必要结构或描述的信息会被拦截。校验失败时修正提交说明后重试；如果是 `pre-commit` 的代码检查失败，则先修复代码并重新检查暂存内容。
+
+### 单独验证提交说明
+
+在 PowerShell 中可以通过标准输入检查一条信息，不创建提交：
+
+```powershell
+'feat: 新增密码生成器' | pnpm commitlint
+```
+
+也可以检查 UTF-8 编码的说明文件：
+
+```sh
+pnpm commitlint --edit <说明文件路径>
+```
+
+`commit-msg` 校验只针对本次新提交的说明，不会自动改写已有提交历史。执行 `pnpm install` 后，现有的 `prepare` 脚本会负责安装 Husky 运行文件。
+
+参考：[Commitizen 官方文档](https://github.com/commitizen/cz-cli)、[commitlint 本地钩子配置](https://commitlint.js.org/guides/local-setup.html)。
 
 ## .vscode/settings.json
 
